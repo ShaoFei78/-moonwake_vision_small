@@ -296,13 +296,18 @@ v2::Command Mission::tick(uint32_t now_ms)
     // 防止状态过渡在同一拍里多等 50 ms。
     for (int guard = 0; guard < 4; ++guard) {
         switch (phase_) {
-        case MissionPhase::kOutbound:
-            if (target_valid(now_ms)) {
+        case MissionPhase::kOutbound: {
+            const bool distance_ok =
+                (cfg_.start_orbit_distance_cm == 0) ||
+                (target_.distance_cm != 0xFFFF &&
+                 target_.distance_cm <= cfg_.start_orbit_distance_cm);
+            if (target_valid(now_ms) && distance_ok) {
                 phase_ = MissionPhase::kOrbit;
                 reset_progress();
                 continue;
             }
             return hold_cmd(now_ms, cfg_.outbound_hold_speed_pct);
+        }
 
         case MissionPhase::kOrbit: {
             const int32_t acc = heading_.accumulated_ddeg();

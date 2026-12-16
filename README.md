@@ -14,6 +14,8 @@
 > - `ORBIT_BLIND`：转弯丢目标时按最后方向盲转，等目标回来或转满半周；
 > - `RETURN_SEARCH`：半周后没看到通道就先直线返航等待；
 > - `orbit_complete_ddeg=1800`、`orbit_max_ddeg=2400`、`return_search_timeout_ms=15000`。
+> - 首次转弯距离 `start_orbit_distance_cm=200`（2.0 m，可调；0=看到就转）；初值按“船长 1.5 m + 浮漂半径 0.25 m + 0.25 m 余量”估，实船要再测。
+> - 浮标可见高度初值 `object_height_cm=60`（图上约 600 mm），用于把框高换成 `distance_cm`；实拍后要标定。
 > 注意：90° 切线与 60° 视场的相机可见性仍需实拍/镜头确认；如果 HFOV 只有 60°，见
 > [相机标定-操作步骤.md](docs/相机标定-操作步骤.md) 里的安装建议。
 
@@ -28,7 +30,7 @@
 | 相机标定工具 | ✅ `tools/calibrate_camera.py`：角度样本反算焦距/HFOV、距离样本反算浮标高度、θ_cam 换算；自检通过 |
 | 相机视频流（调机） | ✅ 独立工程 `buoy_cam_stream`：板子开 WiFi `buoy-cam`，浏览器看 MJPEG |
 | 固件构建 | ✅ `idf.py build` 通过（esp32-camera；app 约 701 KB，分区 91% 空闲；TF 存图已移除） |
-| 任务状态机核心 | ✅ 已写入固件工程；PC 测试 114 项通过；半周 180°、盲转/返航搜索、停车握手、丢目标/丢链路/故障/急停、命令未被 echo → HOLD |
+| 任务状态机核心 | ✅ 已写入固件工程；PC 测试 122 项通过；半周 180°、按距离开始转弯、盲转/返航搜索、停车握手、丢目标/丢链路/故障/急停、命令未被 echo → HOLD |
 | 绕行半径控制 | ✅ `orbit_radius_control`（默认关闭）；用 `distance_cm` 偏差调整偏置，夹在 40°~140°；测试通过，等距离标定 |
 | 控制胶水层 ControlCore | ✅ `boat_control_core.{hpp,cpp}`；PC 测试 55 项通过；覆盖字节流、状态帧、视觉过期、echo 降级、链路恢复 |
 | 视觉胶水层 VisionCore | ✅ `boat_vision_core.{hpp,cpp}`；PC 测试 43 项通过；覆盖目标确认/方位角/距离、通道配对与目标排除、时间戳 |
@@ -140,6 +142,7 @@ CHANNEL_HOLD / STOP_HANDSHAKE / LINK_LOST / FAULT / EMERGENCY_STOP / ABORT_HOLD 
 - 停车用 TRACK speed=0、hold_heading=0，50 ms 重发直到 bit3=0，然后停发
 - 转弯丢目标 → ORBIT_BLIND 按最后方向盲转到半周（可关）；未开盲转 → TARGET_HOLD；下位机故障/急停 → HOLD；视觉主动急停 → STOP
 - 默认绕行偏置 90°（旧计划 40° 的几何问题见 4.1）；θ_cam 默认 0，标定后填；半周后走 RETURN_SEARCH/RETURN
+- 首次转弯距离 `start_orbit_distance_cm=200`；0=关闭。距离必须有效（`object_height_cm>0`）且 `distance_cm<=阈值` 才从 OUTBOUND 进 ORBIT
 - 半径反馈 `orbit_radius_control` 默认关闭；开启后 `偏置 = 90° − k×(距离−目标半径)`，夹在 40°~140°；
   距离无效（0xFFFF）自动退回固定 90°
 - 默认 `require_channel_close=false`：先按“左右对称”停车；距离标定后再加“够近”条件
@@ -281,7 +284,7 @@ make test
 ```text
 C++ 协议测试       213 passed, 0 failed
 C++ HSV 判据测试    24 passed, 0 failed
-C++ 任务状态机测试  114 passed, 0 failed
+C++ 任务状态机测试  122 passed, 0 failed
 C++ 通道配对测试    25 passed, 0 failed
 C++ 相机换算测试    15 passed, 0 failed
 C++ 目标跟踪测试    26 passed, 0 failed

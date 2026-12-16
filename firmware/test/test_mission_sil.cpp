@@ -125,7 +125,7 @@ static void test_full_mission()
         TargetObservation tgt;
         tgt.visible = true;
         tgt.bearing_ddeg = 0;
-        tgt.distance_cm = 850;
+        tgt.distance_cm = 150;  // 在默认 200 cm 开始阈值内
         tgt.confidence = 80;
         tgt.timestamp_ms = now;
 

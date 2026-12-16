@@ -58,7 +58,15 @@ struct Rig {
     TargetObservation target;
     ChannelObservation channel;
 
-    explicit Rig(const MissionConfig &cfg = MissionConfig()) : m(cfg) {}
+    // 大多数场景测试的是状态机其他逻辑；默认关掉“按距离开始转弯”，
+    // 专门的 test_start_distance 再用真实默认阈值。
+    static MissionConfig test_config()
+    {
+        MissionConfig c;
+        c.start_orbit_distance_cm = 0;
+        return c;
+    }
+    explicit Rig(const MissionConfig &cfg = test_config()) : m(cfg) {}
 
     // 每次 tick 前进 50 ms，默认同时喂一帧新状态帧和最新视觉观测。
     Command tick(bool feed_state = true)
@@ -220,6 +228,7 @@ static void test_orbit_theta_cam_and_offset()
     MissionConfig cfg;
     cfg.orbit_offset_ddeg = 400;  // 旧计划 40°
     cfg.theta_cam_ddeg = 10;      // 正前方读数 +1.0°
+    cfg.start_orbit_distance_cm = 0;
     Rig r(cfg);
     r.to_outbound();
     Command c = r.to_orbit(123, 850, 80);
@@ -232,6 +241,7 @@ static void test_target_lost_and_resume()
 {
     MissionConfig cfg;
     cfg.blind_orbit_enabled = false;
+    cfg.start_orbit_distance_cm = 0;
     Rig r(cfg);
     r.to_outbound();
     r.to_orbit(100);
@@ -340,6 +350,7 @@ static void test_require_close()
 {
     MissionConfig cfg;
     cfg.require_channel_close = true;
+    cfg.start_orbit_distance_cm = 0;
     Rig r(cfg);
     r.to_outbound();
     r.to_orbit(100);
@@ -384,6 +395,7 @@ static void test_orbit_max_abort()
 {
     MissionConfig cfg;
     cfg.orbit_max_ddeg = 500;  // 测试用更小的上限
+    cfg.start_orbit_distance_cm = 0;
     Rig r(cfg);
     r.to_outbound();
     r.to_orbit(100);
@@ -402,6 +414,7 @@ static void test_orbit_radius_control()
     cfg.orbit_radius_control = true;
     cfg.orbit_radius_cm = 100;
     cfg.orbit_radius_k_ddeg_per_cm = 0.5f;
+    cfg.start_orbit_distance_cm = 0;
     Rig r(cfg);
     r.to_outbound();
 
@@ -427,6 +440,7 @@ static void test_orbit_radius_control()
 
     // 默认关闭 → 固定 90°
     MissionConfig off;
+    off.start_orbit_distance_cm = 0;
     Rig r2(off);
     r2.to_outbound();
     c = r2.to_orbit(0, 300, 80);
@@ -455,6 +469,39 @@ static void test_command_rejected()
     r.auto_mode = false;
     c = r.tick();
     CHECK(r.m.phase() == MissionPhase::kStandby);
+}
+
+static void test_start_distance()
+{
+    MissionConfig cfg;  // 默认 start_orbit_distance_cm=200
+    Rig r(cfg);
+    r.to_outbound();
+
+    // 300 cm 太远：继续直行
+    Command c = r.to_orbit(0, 300, 80);
+    CHECK(r.m.phase() == MissionPhase::kOutbound);
+    CHECK(c.mode == Mode::kHold && c.speed_pct == 30);
+
+    // 200 cm 到阈值：开始转弯
+    c = r.to_orbit(0, 200, 80);
+    CHECK(r.m.phase() == MissionPhase::kOrbit);
+    CHECK(c.mode == Mode::kTrack);
+
+    // 距离无效：不靠猜，继续直行
+    Rig r2(cfg);
+    r2.to_outbound();
+    c = r2.to_orbit(0, 0xFFFF, 80);
+    CHECK(r2.m.phase() == MissionPhase::kOutbound);
+    CHECK(c.mode == Mode::kHold);
+
+    // 0 = 关闭距离阈值：看到就转
+    MissionConfig off;
+    off.start_orbit_distance_cm = 0;
+    Rig r3(off);
+    r3.to_outbound();
+    c = r3.to_orbit(0, 850, 80);
+    CHECK(r3.m.phase() == MissionPhase::kOrbit);
+    CHECK(c.mode == Mode::kTrack);
 }
 
 static void test_blind_orbit()
@@ -489,6 +536,7 @@ static void test_return_search()
 {
     MissionConfig cfg;
     cfg.return_search_timeout_ms = 500;
+    cfg.start_orbit_distance_cm = 0;
     Rig r(cfg);
     r.to_outbound();
     r.to_orbit(100);
@@ -531,6 +579,7 @@ int main()
     test_require_close();
     test_emergency_stop();
     test_orbit_max_abort();
+    test_start_distance();
     test_blind_orbit();
     test_return_search();
     test_orbit_radius_control();

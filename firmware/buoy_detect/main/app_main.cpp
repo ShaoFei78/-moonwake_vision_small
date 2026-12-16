@@ -237,7 +237,7 @@ static void camera_main(void)
     cam.height = 240;
     cam.horizontal_fov_deg = 60.0f;  // 占位；标定后修改
     cam.flip_horizontal = false;     // 如果画面左右反了改 true
-    cam.object_height_cm = 0.0f;     // 标定浮标高度后填，距离才会有效
+    cam.object_height_cm = 60.0f;    // 初值：浮标可见高度约 60 cm；实测后标定
     boat::ChannelPairConfig pair_cfg;
     vision.init(cam, 3, 0.10f, pair_cfg);
 

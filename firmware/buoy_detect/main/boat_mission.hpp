@@ -67,8 +67,9 @@ struct MissionConfig {
     int8_t cruise_speed_pct = 30;         // TRACK 期望速度
     int8_t outbound_hold_speed_pct = 30;  // AUTO 后还没看到浮标：HOLD 直行速度
     int16_t orbit_offset_ddeg = 900;      // 90.0°（切线）；旧计划是 400，见 README 的几何检查
+    uint16_t start_orbit_distance_cm = 200; // 首次进入 ORBIT 的距离阈值；0 = 看到就转
     bool orbit_radius_control = false;    // 用 distance_cm 做半径反馈（距离标定后再开）
-    uint16_t orbit_radius_cm = 0;         // 目标绕行半径；0 = 未设置
+    uint16_t orbit_radius_cm = 200;       // 目标绕行半径；与 start 一致，0 = 未设置
     float orbit_radius_k_ddeg_per_cm = 0.5f;  // 距离偏差每 1 cm 调整多少 0.1°
     int16_t orbit_offset_min_ddeg = 400;  // 最内 40°
     int16_t orbit_offset_max_ddeg = 1400; // 最外 140°

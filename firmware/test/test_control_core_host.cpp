@@ -95,6 +95,7 @@ static void test_orbit_and_target_stale()
     ControlCore core;
     MissionConfig cfg;
     cfg.blind_orbit_enabled = false;  // 本测试专门测视觉过期后的 TARGET_HOLD
+    cfg.start_orbit_distance_cm = 0;
     core.mission().set_config(cfg);
     Command cmd{};
 
@@ -134,6 +135,7 @@ static void test_echo_stall_and_command_reject()
     TargetObservation tgt;
     tgt.visible = true;
     tgt.bearing_ddeg = 0;
+    tgt.distance_cm = 150;  // 在默认 200 cm 开始阈值内
     tgt.confidence = 80;
     tgt.timestamp_ms = 150;
     core.set_vision(tgt, ChannelObservation{});
