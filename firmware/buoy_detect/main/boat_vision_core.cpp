@@ -43,9 +43,11 @@ bool VisionCore::update(const buoy::Detection *raw, int n, uint32_t now_ms,
     tgt.timestamp_ms = now_ms;
     target_ = tgt;
 
-    // 出港/绕行时，通道配对要排除当前跟踪的目标；返航时不排除
+    // 出港/绕行/盲转时，通道配对要排除当前跟踪的目标；返航时不排除
     const bool exclude_target = (phase == MissionPhase::kOutbound ||
-                                 phase == MissionPhase::kOrbit);
+                                 phase == MissionPhase::kOrbit ||
+                                 phase == MissionPhase::kOrbitBlind ||
+                                 phase == MissionPhase::kTargetHold);
     const int exclude = (exclude_target && n > 0) ? target_index_ : -1;
     channel_found_ = find_channel_pair(
         raw, n, camera_.width, camera_.height, exclude, channel_cfg_, &pair_);

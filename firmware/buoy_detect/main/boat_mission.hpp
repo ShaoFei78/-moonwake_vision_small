@@ -73,8 +73,10 @@ struct MissionConfig {
     int16_t orbit_offset_min_ddeg = 400;  // 最内 40°
     int16_t orbit_offset_max_ddeg = 1400; // 最外 140°
     int16_t theta_cam_ddeg = 0;           // 标定时“正前方目标”的读数
-    int32_t orbit_complete_ddeg = 3500;   // 350°
-    int32_t orbit_max_ddeg = 5400;        // 540° 还没看到通道 → 安全 HOLD
+    int32_t orbit_complete_ddeg = 1800;   // 180°（绕浮标半周）
+    int32_t orbit_max_ddeg = 2400;        // 半周的安全上限；超过仍未完成 → 安全 HOLD
+    uint32_t return_search_timeout_ms = 15000; // 半周后直线返航、等通道进入视野的最长时间
+    bool blind_orbit_enabled = true;      // 转弯时丢目标：按最后方向盲转，直到半周/目标回来
     uint32_t state_timeout_ms = 500;      // 状态帧心跳
     uint32_t target_lost_ms = 250;        // 浮标短暂丢失的宽限
     uint32_t channel_lost_ms = 300;       // 通道短暂丢失的宽限
@@ -86,14 +88,16 @@ enum class MissionPhase : uint8_t {
     kStandby,       // 未 AUTO/未解锁/刚上电：发 HOLD speed=0
     kOutbound,      // AUTO 后、没看到浮标：HOLD 直行
     kOrbit,         // 看到浮标：TRACK（目标方位 - θ_cam - 偏置）
-    kTargetHold,    // 浮标丢失：HOLD，等它回来
-    kReturn,        // 转满 350° 后对准通道中点
+    kOrbitBlind,    // 转弯丢目标：按最后转向盲转到半周，等目标回来再恢复
+    kTargetHold,    // 浮标丢失且未开盲转：HOLD，等它回来
+    kReturnSearch,  // 半周完成、还没看到通道：HOLD 直行（沿返航线）等通道
+    kReturn,        // 半周后对准通道中点
     kChannelHold,   // 通道丢失：HOLD，等它回来
     kStopHandshake, // TRACK speed=0, hold_heading=0，持续重发直到 bit3=0
     kLinkLost,      // 状态帧 500 ms 没来：HOLD
     kFault,         // 下位机故障/急停：HOLD
     kEmergencyStop, // 视觉主动急停：STOP
-    kAbortHold,     // 超过最大绕行角还没找到通道：安全 HOLD
+    kAbortHold,     // 超过半周安全上限还没完成：安全 HOLD
     kCommandReject, // 命令连续 6 个状态帧没被 echo：降级 HOLD，等飞手接管
     kDone,          // 停车握手完成（bit3=0）：停止发送
 };
@@ -152,6 +156,7 @@ private:
                           uint8_t conf, int8_t speed) const;
     v2::Command stop_cmd(uint32_t now_ms) const;
     int16_t orbit_angle() const;
+    void finish_orbit(uint32_t now_ms);
     void reset_progress();
 
     MissionConfig cfg_;
@@ -169,6 +174,7 @@ private:
     ChannelObservation channel_{};
     uint32_t last_target_ms_ = 0;
     uint32_t last_channel_ms_ = 0;
+    uint32_t return_search_started_ms_ = 0;
 
     HeadingAccumulator heading_;
     int16_t last_track_angle_ddeg_ = 0;

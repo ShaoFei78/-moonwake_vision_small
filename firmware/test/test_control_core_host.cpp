@@ -93,6 +93,9 @@ static void test_boot_and_outbound()
 static void test_orbit_and_target_stale()
 {
     ControlCore core;
+    MissionConfig cfg;
+    cfg.blind_orbit_enabled = false;  // 本测试专门测视觉过期后的 TARGET_HOLD
+    core.mission().set_config(cfg);
     Command cmd{};
 
     feed_state(core, auto_state(0), 100);

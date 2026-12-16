@@ -54,7 +54,9 @@ const char *mission_phase_name(MissionPhase p)
     case MissionPhase::kStandby: return "STANDBY";
     case MissionPhase::kOutbound: return "OUTBOUND";
     case MissionPhase::kOrbit: return "ORBIT";
+    case MissionPhase::kOrbitBlind: return "ORBIT_BLIND";
     case MissionPhase::kTargetHold: return "TARGET_HOLD";
+    case MissionPhase::kReturnSearch: return "RETURN_SEARCH";
     case MissionPhase::kReturn: return "RETURN";
     case MissionPhase::kChannelHold: return "CHANNEL_HOLD";
     case MissionPhase::kStopHandshake: return "STOP_HANDSHAKE";
@@ -86,6 +88,7 @@ void Mission::reset()
     channel_ = ChannelObservation{};
     last_target_ms_ = 0;
     last_channel_ms_ = 0;
+    return_search_started_ms_ = 0;
     heading_ = HeadingAccumulator{};
     last_track_angle_ddeg_ = 0;
     last_distance_cm_ = 0xFFFF;
@@ -212,6 +215,27 @@ int16_t Mission::orbit_angle() const
     return wrap_1800_ddeg(raw);
 }
 
+// 半周转满后的统一出口：能停就停，通道可见但不对中就先 RETURN，
+// 通道还没进入视野就沿返航线直行搜索（RETURN_SEARCH）。
+void Mission::finish_orbit(uint32_t now_ms)
+{
+    if (!cfg_.require_channel_for_stop) {
+        phase_ = MissionPhase::kStopHandshake;
+        return;
+    }
+    if (channel_usable(now_ms)) {
+        if (channel_.symmetric &&
+            (!cfg_.require_channel_close || channel_.close)) {
+            phase_ = MissionPhase::kStopHandshake;
+            return;
+        }
+        phase_ = MissionPhase::kReturn;
+        return;
+    }
+    phase_ = MissionPhase::kReturnSearch;
+    return_search_started_ms_ = now_ms;
+}
+
 v2::Command Mission::tick(uint32_t now_ms)
 {
     if (phase_ == MissionPhase::kDone) {
@@ -285,27 +309,16 @@ v2::Command Mission::tick(uint32_t now_ms)
             const int32_t abs_acc = (acc < 0) ? -acc : acc;
 
             if (abs_acc >= cfg_.orbit_complete_ddeg) {
-                if (!cfg_.require_channel_for_stop) {
-                    phase_ = MissionPhase::kStopHandshake;
-                    continue;
-                }
-                if (channel_usable(now_ms)) {
-                    if (channel_.symmetric &&
-                        (!cfg_.require_channel_close || channel_.close)) {
-                        phase_ = MissionPhase::kStopHandshake;
-                        continue;
-                    }
-                    phase_ = MissionPhase::kReturn;
-                    continue;
-                }
-                if (abs_acc >= cfg_.orbit_max_ddeg) {
-                    phase_ = MissionPhase::kAbortHold;
-                    continue;
-                }
+                finish_orbit(now_ms);
+                continue;
             }
-
+            if (abs_acc >= cfg_.orbit_max_ddeg) {
+                phase_ = MissionPhase::kAbortHold;
+                continue;
+            }
             if (!target_valid(now_ms)) {
-                phase_ = MissionPhase::kTargetHold;
+                phase_ = cfg_.blind_orbit_enabled ? MissionPhase::kOrbitBlind
+                                                  : MissionPhase::kTargetHold;
                 continue;
             }
 
@@ -317,33 +330,75 @@ v2::Command Mission::tick(uint32_t now_ms)
                              target_.confidence, cfg_.cruise_speed_pct);
         }
 
+        case MissionPhase::kOrbitBlind: {
+            const int32_t acc = heading_.accumulated_ddeg();
+            const int32_t abs_acc = (acc < 0) ? -acc : acc;
+
+            if (abs_acc >= cfg_.orbit_complete_ddeg) {
+                finish_orbit(now_ms);
+                continue;
+            }
+            if (abs_acc >= cfg_.orbit_max_ddeg) {
+                phase_ = MissionPhase::kAbortHold;
+                continue;
+            }
+            if (target_valid(now_ms)) {
+                phase_ = MissionPhase::kOrbit;
+                continue;
+            }
+
+            // 目标暂时看不到：沿最后绕行方向继续转，等目标回来或转满半周。
+            int dir = 1;
+            if (acc < 0) {
+                dir = -1;
+            } else if (acc == 0 && last_track_angle_ddeg_ < 0) {
+                dir = -1;
+            }
+            const int16_t blind_angle = static_cast<int16_t>(
+                dir * static_cast<int32_t>(cfg_.orbit_offset_ddeg));
+            last_track_angle_ddeg_ = blind_angle;
+            last_distance_cm_ = 0xFFFF;
+            last_confidence_ = 0;
+            return track_cmd(now_ms, blind_angle, 0xFFFF, 0,
+                             cfg_.cruise_speed_pct);
+        }
+
         case MissionPhase::kTargetHold: {
             const int32_t acc = heading_.accumulated_ddeg();
             const int32_t abs_acc = (acc < 0) ? -acc : acc;
             if (abs_acc >= cfg_.orbit_complete_ddeg) {
-                if (!cfg_.require_channel_for_stop) {
-                    phase_ = MissionPhase::kStopHandshake;
-                    continue;
-                }
-                if (channel_usable(now_ms)) {
-                    if (channel_.symmetric &&
-                        (!cfg_.require_channel_close || channel_.close)) {
-                        phase_ = MissionPhase::kStopHandshake;
-                        continue;
-                    }
-                    phase_ = MissionPhase::kReturn;
-                    continue;
-                }
-                if (abs_acc >= cfg_.orbit_max_ddeg) {
-                    phase_ = MissionPhase::kAbortHold;
-                    continue;
-                }
+                finish_orbit(now_ms);
+                continue;
+            }
+            if (abs_acc >= cfg_.orbit_max_ddeg) {
+                phase_ = MissionPhase::kAbortHold;
+                continue;
             }
             if (target_valid(now_ms)) {
                 phase_ = MissionPhase::kOrbit;
                 continue;
             }
             return hold_cmd(now_ms, 0);
+        }
+
+        case MissionPhase::kReturnSearch: {
+            if (channel_usable(now_ms)) {
+                if (channel_.symmetric &&
+                    (!cfg_.require_channel_close || channel_.close)) {
+                    last_distance_cm_ = channel_.distance_cm;
+                    last_confidence_ = channel_.confidence;
+                    phase_ = MissionPhase::kStopHandshake;
+                    continue;
+                }
+                phase_ = MissionPhase::kReturn;
+                continue;
+            }
+            if (static_cast<uint32_t>(now_ms - return_search_started_ms_) >=
+                cfg_.return_search_timeout_ms) {
+                phase_ = MissionPhase::kChannelHold;
+                continue;
+            }
+            return hold_cmd(now_ms, cfg_.cruise_speed_pct);
         }
 
         case MissionPhase::kReturn: {

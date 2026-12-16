@@ -168,11 +168,11 @@ static void test_full_mission()
     CHECK(lower.stop_ticks >= 3);
     CHECK(!lower.auto_mode);
     CHECK(core.command_reject_count() == 0);
-    CHECK(core.mission().heading_accumulated_ddeg() <= -3500 ||
-          core.mission().heading_accumulated_ddeg() >= 3500);
+    CHECK(core.mission().heading_accumulated_ddeg() <= -1800 ||
+          core.mission().heading_accumulated_ddeg() >= 1800);
     CHECK(last_cmd.mode == Mode::kTrack);
     CHECK(last_cmd.speed_pct == 0);
-    CHECK(loop < 900);  // 350° / 1.5° 每拍 ≈ 234 拍，留足余量
+    CHECK(loop < 600);  // 180° / 1.5° 每拍 ≈ 120 拍，留足余量
 }
 
 int main()

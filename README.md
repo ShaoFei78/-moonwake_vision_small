@@ -9,10 +9,13 @@
 
 ---
 
-> **当前需求与代码差异（重要）**：`hardware/任务流程图.png` 的最终任务是“直行出发 → 绕浮标半周 → 返回起点”，
-> 起点/终点有两颗红色通道浮漂。当前状态机仍按旧的“绕 350° 整圈 + 回通道”版本实现；
-> 半周角度、半周后的平行返航、以及拐弯丢目标（当前 `TARGET_HOLD` 只 HOLD、不盲转搜索）还没有改。
-> 详见 [docs/任务状态机设计.md](docs/任务状态机设计.md)。
+> **当前任务形态**：`hardware/任务流程图.png` 的最终任务是“直行出发 → 绕浮标半周（180°）→ 沿平行返航线返回起点”，
+> 起点/终点有两颗红色通道浮漂。状态机已改为半周，并加了：
+> - `ORBIT_BLIND`：转弯丢目标时按最后方向盲转，等目标回来或转满半周；
+> - `RETURN_SEARCH`：半周后没看到通道就先直线返航等待；
+> - `orbit_complete_ddeg=1800`、`orbit_max_ddeg=2400`、`return_search_timeout_ms=15000`。
+> 注意：90° 切线与 60° 视场的相机可见性仍需实拍/镜头确认；如果 HFOV 只有 60°，见
+> [相机标定-操作步骤.md](docs/相机标定-操作步骤.md) 里的安装建议。
 
 ## 0. 当前进度（速览）
 
@@ -25,11 +28,11 @@
 | 相机标定工具 | ✅ `tools/calibrate_camera.py`：角度样本反算焦距/HFOV、距离样本反算浮标高度、θ_cam 换算；自检通过 |
 | 相机视频流（调机） | ✅ 独立工程 `buoy_cam_stream`：板子开 WiFi `buoy-cam`，浏览器看 MJPEG |
 | 固件构建 | ✅ `idf.py build` 通过（esp32-camera；app 约 701 KB，分区 91% 空闲；TF 存图已移除） |
-| 任务状态机核心 | ✅ 已写入固件工程；PC 测试 101 项通过；默认 90° 偏置、350° 判圈、停车握手、丢目标/丢链路/故障/急停、命令未被 echo → HOLD |
+| 任务状态机核心 | ✅ 已写入固件工程；PC 测试 114 项通过；半周 180°、盲转/返航搜索、停车握手、丢目标/丢链路/故障/急停、命令未被 echo → HOLD |
 | 绕行半径控制 | ✅ `orbit_radius_control`（默认关闭）；用 `distance_cm` 偏差调整偏置，夹在 40°~140°；测试通过，等距离标定 |
 | 控制胶水层 ControlCore | ✅ `boat_control_core.{hpp,cpp}`；PC 测试 55 项通过；覆盖字节流、状态帧、视觉过期、echo 降级、链路恢复 |
-| 视觉胶水层 VisionCore | ✅ `boat_vision_core.{hpp,cpp}`；PC 测试 39 项通过；覆盖目标确认/方位角/距离、通道配对与目标排除、时间戳 |
-| 全流程软件在环 | ✅ `test_mission_sil`：ControlCore + 假下位机闭环，OUTBOUND → ORBIT → 转满 350° → 停车握手 → DONE |
+| 视觉胶水层 VisionCore | ✅ `boat_vision_core.{hpp,cpp}`；PC 测试 43 项通过；覆盖目标确认/方位角/距离、通道配对与目标排除、时间戳 |
+| 全流程软件在环 | ✅ `test_mission_sil`：ControlCore + 假下位机闭环，OUTBOUND → ORBIT → 转满 180° → 停车握手 → DONE |
 | 视觉急停接口 | ✅ `Mission::request_emergency_stop` 保留；BOOT/IO0 不用于急停（上板实测会被自动下载电路拉低） |
 | 通道左右浮漂配对 | ✅ `boat_channel.{hpp,cpp}`；PC 测试 25 项通过；输出中点/对称/够近 |
 | 像素→方位角/距离 | ✅ `boat_camera.hpp`；PC 测试 15 项通过；HFOV 默认 60° 是占位，需实物标定 |
@@ -126,20 +129,21 @@
 - `main/boat_mission.hpp`
 - `main/boat_mission.cpp`
 
-状态：STANDBY / OUTBOUND / ORBIT / TARGET_HOLD / RETURN / CHANNEL_HOLD /
-STOP_HANDSHAKE / LINK_LOST / FAULT / EMERGENCY_STOP / ABORT_HOLD / DONE。
+状态：STANDBY / OUTBOUND / ORBIT / ORBIT_BLIND / TARGET_HOLD / RETURN_SEARCH / RETURN /
+CHANNEL_HOLD / STOP_HANDSHAKE / LINK_LOST / FAULT / EMERGENCY_STOP / ABORT_HOLD / DONE。
 
 核心规则：
 
 - 状态帧 500 ms 心跳；丢链路发 HOLD，恢复后从 OUTBOUND 重来
-- 航向 unwrap，单帧 |Δψ| > 90° 丢弃；累计 |ΣΔψ| ≥ 350° 判“转满一圈”
-- 转满后要视觉确认通道对称才停车；通道可见但不居中 → RETURN 对准通道中点
+- 航向 unwrap，单帧 |Δψ| > 90° 丢弃；累计 |ΣΔψ| ≥ 180° 判“绕浮标半周”
+- 半周后要视觉确认通道对称才停车；通道可见但不居中 → RETURN 对准通道中点；通道还没看到 → RETURN_SEARCH 直线返航搜索
 - 停车用 TRACK speed=0、hold_heading=0，50 ms 重发直到 bit3=0，然后停发
-- 丢目标 HOLD 等回来；下位机故障/急停 → HOLD；视觉主动急停 → STOP
-- 默认绕行偏置 90°（旧计划 40° 的几何问题见 4.1）；θ_cam 默认 0，标定后填
+- 转弯丢目标 → ORBIT_BLIND 按最后方向盲转到半周（可关）；未开盲转 → TARGET_HOLD；下位机故障/急停 → HOLD；视觉主动急停 → STOP
+- 默认绕行偏置 90°（旧计划 40° 的几何问题见 4.1）；θ_cam 默认 0，标定后填；半周后走 RETURN_SEARCH/RETURN
 - 半径反馈 `orbit_radius_control` 默认关闭；开启后 `偏置 = 90° − k×(距离−目标半径)`，夹在 40°~140°；
   距离无效（0xFFFF）自动退回固定 90°
 - 默认 `require_channel_close=false`：先按“左右对称”停车；距离标定后再加“够近”条件
+- 半周 blind 默认开：`blind_orbit_enabled=true`；要纯视觉、丢目标就停，可设 false
 
 状态机只吃观测/状态帧、吐命令；相机像素到方位角、目标跟踪、UART 收发已经接上。
 `main/boat_control_core.{hpp,cpp}` 把“串口字节 → 状态帧 → mission/EchoWatch → 视觉观测
@@ -277,12 +281,12 @@ make test
 ```text
 C++ 协议测试       213 passed, 0 failed
 C++ HSV 判据测试    24 passed, 0 failed
-C++ 任务状态机测试  101 passed, 0 failed
+C++ 任务状态机测试  114 passed, 0 failed
 C++ 通道配对测试    25 passed, 0 failed
 C++ 相机换算测试    15 passed, 0 failed
 C++ 目标跟踪测试    26 passed, 0 failed
 C++ 控制胶水测试    55 passed, 0 failed
-C++ 视觉胶水测试    39 passed, 0 failed
+C++ 视觉胶水测试    43 passed, 0 failed
 C++ 软件在环测试    12 passed, 0 failed
 RGB565 逐色比对     65536 种颜色全部一致（红接受 7396，绿接受 15603）
 Python 协议自检    10/10 条官方测试帧 CRC 通过
@@ -305,8 +309,8 @@ idf.py build
 ```
 
 加相机、UART 控制任务、移除了 TF/SD/FATFS 后构建通过，app 约 701 KB、分区剩余 91%。
-**但还没有连开发板烧录**（当前环境没有 `/dev/ttyACM0`），所以 PID、帧率、
-RGB565 字节序都还没实测。烧录和预期日志见
+已上板实测：OV3660 PID 0x3660、QVGA RGB565、约 11 FPS、检测约 22 ms。
+当前板子上运行识别/控制固件；STM32 还没接，`state_frames=0`。烧录和预期日志见
 [相机接入-ESP32S3-CAM.md](<docs/相机接入-ESP32S3-CAM.md>)。
 
 ---

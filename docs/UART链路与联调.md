@@ -104,8 +104,10 @@ boat_link: phase STANDBY -> OUTBOUND (auto=1 armed=1 link_lost=0)
 | `auto=0` | 飞手还没切 AUTO |
 | `phase` 一直 STANDBY | 未解锁/未 AUTO；状态帧 bit3/bit0 |
 | `phase` OUTBOUND 但 `target=0` | 红色 HSV 没确认到浮标；看 `boat_cam` 候选日志 |
-| 一直 TARGET_HOLD | 浮标丢了 >250 ms |
-| 一直 RETURN | 已转满 350°，但左右通道浮漂还不居中/不对称 |
+| 一直 TARGET_HOLD | 浮标丢了 >250 ms，且盲转被关掉 |
+| 一直 ORBIT_BLIND | 浮标丢了，正在按最后方向盲转到半周；看目标是否会回来 |
+| 一直 RETURN_SEARCH | 半周完成但通道还没进视野，正在直线返航等待 |
+| 一直 RETURN | 已转满 180°，但左右通道浮漂还不居中/不对称 |
 | STOP_HANDSHAKE 不退出 | 飞手还没切回 MANUAL（状态帧 bit3 仍为 1） |
 | LINK_LOST | 状态帧 500 ms 没来；看接线/下位机是否在发 |
 | 相机 `camera init failed` | 排线/供电/IO4、IO5 被占；会回退绿色自测 |
@@ -117,12 +119,13 @@ boat_link: phase STANDBY -> OUTBOUND (auto=1 armed=1 link_lost=0)
 - 上电/ MANUAL：持续 `HOLD`（speed=0）
 - AUTO + 没看到浮标：`HOLD` speed=30% 直行
 - 看到浮标：`TRACK` speed=30%，角度 = 浮标读数 − θ_cam − 绕行偏置（默认 90°）
-- 丢浮标 >250 ms：`HOLD`；回来再继续
+- 丢浮标 >250 ms：默认 `ORBIT_BLIND` 按最后方向继续转到半周；目标回来恢复 `ORBIT`；关掉盲转则 `HOLD` 等回来
 - 状态帧 500 ms 没来：`HOLD`
 - 下位机故障/急停：`HOLD`
 - AUTO 下连续 6 个状态帧 `echo_seq` 不前进（或 `cmd_executed` 一直 0）：
   判定命令未被接受 → `COMMAND_REJECT`，降级 `HOLD`，等飞手切 MANUAL
-- 绕满 350° 且通道对称：`TRACK` speed=0、hold_heading=0，50 ms 重发到 bit3=0
+- 绕满 180° 且通道对称：`TRACK` speed=0、hold_heading=0，50 ms 重发到 bit3=0
+- 半周后没看到通道：`RETURN_SEARCH` 先 `HOLD` speed=30% 直线返航；超时仍无通道 → `CHANNEL_HOLD`
 - 视觉急停接口 `request_emergency_stop()` 保留；BOOT/IO0 不用于急停（实测会被 USB 转串口自动下载电路拉低，误触发）
 
 ---
@@ -149,7 +152,7 @@ USB-TTL：TX→ESP32 RX(IO21)，RX→ESP32 TX(IO14)，GND 共地。
 - `q`：退出
 
 模拟器会 20 Hz 回状态帧，收到视觉命令后会按 `echo_delay` 回显序号；
-TRACK 且 speed≠0 时按 `--turn-dps`（默认 30°/s）积分航向，方便测 350° 判圈。
+TRACK 且 speed≠0 时按 `--turn-dps`（默认 30°/s）积分航向，方便测 180° 半周判圈。
 用它可以让 ESP32 在没有 STM32 的情况下跑完整任务状态机。
 
 ### 5.2 用 PC 直接测 STM32 的 v2.9 实现

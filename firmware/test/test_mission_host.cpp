@@ -179,10 +179,10 @@ static void test_orbit_and_stop_handshake()
     CHECK(c.angle_valid && !c.hold_heading);
     check_encodable(c);
 
-    // 转 350°（35 帧 × 10°）；最后一帧通道对称可见
-    for (int i = 1; i <= 35; ++i) {
+    // 转 180°（18 帧 × 10°）；最后一帧通道对称可见
+    for (int i = 1; i <= 18; ++i) {
         r.heading = static_cast<int16_t>((r.heading + 100) % 3600);
-        if (i == 35) {
+        if (i == 18) {
             r.channel.visible = true;
             r.channel.symmetric = true;
             r.channel.midpoint_bearing_ddeg = 200;
@@ -192,7 +192,7 @@ static void test_orbit_and_stop_handshake()
         c = r.tick();
     }
     CHECK(r.m.phase() == MissionPhase::kStopHandshake);
-    CHECK(r.m.heading_accumulated_ddeg() == 3500);
+    CHECK(r.m.heading_accumulated_ddeg() == 1800);
     CHECK(c.mode == Mode::kTrack);
     CHECK(c.speed_pct == 0);
     CHECK(!c.hold_heading);
@@ -230,7 +230,9 @@ static void test_orbit_theta_cam_and_offset()
 
 static void test_target_lost_and_resume()
 {
-    Rig r;
+    MissionConfig cfg;
+    cfg.blind_orbit_enabled = false;
+    Rig r(cfg);
     r.to_outbound();
     r.to_orbit(100);
     CHECK(r.m.phase() == MissionPhase::kOrbit);
@@ -309,10 +311,10 @@ static void test_return_and_stop()
     r.to_outbound();
     r.to_orbit(100);
 
-    // 转满 350°，但通道可见、不对称 → 进入 RETURN 对准通道中点
-    for (int i = 1; i <= 35; ++i) {
+    // 转满 180°，但通道可见、不对称 → 进入 RETURN 对准通道中点
+    for (int i = 1; i <= 18; ++i) {
         r.heading = static_cast<int16_t>((r.heading + 100) % 3600);
-        if (i == 35) {
+        if (i == 18) {
             r.channel.visible = true;
             r.channel.symmetric = false;
             r.channel.midpoint_bearing_ddeg = 200;
@@ -342,9 +344,9 @@ static void test_require_close()
     r.to_outbound();
     r.to_orbit(100);
 
-    for (int i = 1; i <= 35; ++i) {
+    for (int i = 1; i <= 18; ++i) {
         r.heading = static_cast<int16_t>((r.heading + 100) % 3600);
-        if (i == 35) {
+        if (i == 18) {
             r.channel.visible = true;
             r.channel.symmetric = true;
             r.channel.close = false;
@@ -455,6 +457,67 @@ static void test_command_rejected()
     CHECK(r.m.phase() == MissionPhase::kStandby);
 }
 
+static void test_blind_orbit()
+{
+    Rig r;
+    r.to_outbound();
+    r.to_orbit(100);
+    CHECK(r.m.phase() == MissionPhase::kOrbit);
+
+    r.target.visible = false;
+    Command c{};
+    bool entered = false;
+    for (int i = 0; i < 10; ++i) {
+        c = r.tick();
+        if (r.m.phase() == MissionPhase::kOrbitBlind) {
+            entered = true;
+            break;
+        }
+    }
+    CHECK(entered);
+    CHECK(c.mode == Mode::kTrack);
+    CHECK(c.speed_pct == 30);
+    CHECK(c.angle_ddeg == -900);  // 从最后的绕行方向继续转
+
+    r.target.visible = true;
+    c = r.tick();
+    CHECK(r.m.phase() == MissionPhase::kOrbit);
+    CHECK(c.mode == Mode::kTrack);
+}
+
+static void test_return_search()
+{
+    MissionConfig cfg;
+    cfg.return_search_timeout_ms = 500;
+    Rig r(cfg);
+    r.to_outbound();
+    r.to_orbit(100);
+
+    // 半周转满，还没有通道：沿返航线直行等待
+    for (int i = 1; i <= 18; ++i) {
+        r.heading = static_cast<int16_t>((r.heading + 100) % 3600);
+        r.tick();
+    }
+    CHECK(r.m.phase() == MissionPhase::kReturnSearch);
+
+    Command c = r.tick();
+    CHECK(c.mode == Mode::kHold);
+    CHECK(c.speed_pct == 30);
+
+    // 超过搜索时间还没看到通道 → 安全 HOLD
+    for (int i = 0; i < 12; ++i) {
+        c = r.tick();
+    }
+    CHECK(r.m.phase() == MissionPhase::kChannelHold);
+    CHECK(c.mode == Mode::kHold && c.speed_pct == 0);
+
+    // 通道出现后恢复对准
+    r.channel.visible = true;
+    r.channel.symmetric = true;
+    c = r.tick();
+    CHECK(r.m.phase() == MissionPhase::kStopHandshake);
+}
+
 int main()
 {
     test_heading();
@@ -468,6 +531,8 @@ int main()
     test_require_close();
     test_emergency_stop();
     test_orbit_max_abort();
+    test_blind_orbit();
+    test_return_search();
     test_orbit_radius_control();
     test_command_rejected();
 

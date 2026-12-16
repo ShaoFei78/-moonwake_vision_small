@@ -101,6 +101,12 @@ static void test_target_channel_exclusion()
     CHECK(v.pair().left_index == 0 && v.pair().right_index == 2);
     CHECK(ch.midpoint_bearing_ddeg == 0);
 
+    // 盲转阶段（目标暂时丢失）仍要排除中间目标，不能把浮标当成通道浮漂
+    CHECK(v.update(f2, 3, 175, MissionPhase::kOrbitBlind, &tgt, &ch));
+    CHECK(v.target_index() == 1);
+    CHECK(ch.visible && ch.symmetric);
+    CHECK(v.pair().left_index == 0 && v.pair().right_index == 2);
+
     // 返航阶段不排除目标：左右目标可被算进通道对（这是有意行为）
     CHECK(v.update(f2, 3, 200, MissionPhase::kReturn, &tgt, &ch));
     CHECK(v.target_index() == 1);
