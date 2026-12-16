@@ -1,0 +1,5 @@
+## IDF Component Manager Manifest File
+## 纯 HSV 实现，不再依赖模型组件 buoy_detect；只需要 esp-dl 提供 JPEG 解码。
+dependencies:
+  espressif/esp-dl: ^3.3.0
+  espressif/esp32-camera: ^2.0.0

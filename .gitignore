@@ -1,0 +1,18 @@
+# build outputs
+build/
+managed_components/
+
+# ESP-IDF generated config / lock files
+sdkconfig
+sdkconfig.old
+dependencies.lock
+
+# Python
+__pycache__/
+*.pyc
+red_hsv.json
+tune_out/
+
+# OS/editor
+.DS_Store
+*.swp
