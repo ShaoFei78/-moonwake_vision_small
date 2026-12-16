@@ -61,7 +61,7 @@ app_main
 
 每个相机帧：
 
-- HSV → `Confirmer` → 目标框 → 方位角 + 距离（距离暂时 0xFFFF）
+- HSV → `Confirmer` → 目标框 → 方位角 + 距离（距离用 `object_height_cm=60` 初值估算，标定后更准）
 - HSV → `find_channel_pair` → 左右通道浮漂配对
 - 把两个观测带时间戳写进共享变量
 

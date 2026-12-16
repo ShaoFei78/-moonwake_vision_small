@@ -179,7 +179,7 @@ CHANNEL_HOLD / STOP_HANDSHAKE / LINK_LOST / FAULT / EMERGENCY_STOP / ABORT_HOLD 
 
 针孔模型：`f = (图宽/2) / tan(水平视场角/2)`，
 `方位角 = atan((cx - 图宽/2) / f)`，右正左负，输出 0.1°。
-还可以按框高估算距离，但需要浮标实际高度；默认不启用距离（0xFFFF）。
+现在默认 `object_height_cm=60`（图上约 600 mm），`distance_cm` 已经是有效值但还只是估算；用 `calibrate_camera.py --height-sample` 标定后更准。
 
 默认 `horizontal_fov_deg = 60°` **只是占位值**，必须用实物标定；
 也支持直接填 `focal_length_px`。`flip_horizontal` 用于画面左右镜像。
@@ -203,7 +203,7 @@ CHANNEL_HOLD / STOP_HANDSHAKE / LINK_LOST / FAULT / EMERGENCY_STOP / ABORT_HOLD 
 - 视觉胶水层 `main/boat_vision_core.{hpp,cpp}`：HSV 候选 → 跟踪/确认 → 方位角/距离
   → 通道配对（按阶段排除目标）→ 带时间戳的观测；相机循环只负责取帧/检测/日志
 - 方位角用 `boat_camera.hpp`
-- 目前 HFOV 还是 60° 占位，距离还是 0xFFFF（浮标高度未标定）
+- 目前 HFOV 还是 60° 占位；`object_height_cm` 用 60 cm 初值，距离有效但仍是估算，未标定
 - **还没烧到板上验证**：当前环境没有连接开发板，只完成了编译
 
 接入说明：[相机接入-ESP32S3-CAM.md](<docs/相机接入-ESP32S3-CAM.md>)。

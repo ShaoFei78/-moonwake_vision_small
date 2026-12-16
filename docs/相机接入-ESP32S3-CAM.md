@@ -89,7 +89,7 @@ app_main
 - 相机没接/排线松时，会退回旧的绿色浮标自测，不会卡死在初始化。
 - 目标确认用 `Confirmer`（连续 3 帧、位置门限画面宽 10%）。
 - 方位角用 `boat_camera.hpp`，**HFOV 暂时填 60°**（占位）。
-- 距离字段暂时是 `0xFFFF`（`object_height_cm=0`，还没标定浮标实际高度）。
+- 距离字段现在用 `object_height_cm=60` 初值估算；还没标定浮标实际高度，所以是近似值。
 - 通道配对规则：OUTBOUND/ORBIT/ORBIT_BLIND/TARGET_HOLD 排除当前目标，RETURN/RETURN_SEARCH 不排除（启发式，待实拍验证）。
 
 ---
