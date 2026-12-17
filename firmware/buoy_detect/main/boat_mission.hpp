@@ -154,7 +154,7 @@ private:
 
     v2::Command hold_cmd(uint32_t now_ms, int8_t speed) const;
     v2::Command track_cmd(uint32_t now_ms, int16_t angle, uint16_t dist,
-                          uint8_t conf, int8_t speed) const;
+                          uint8_t conf, int8_t speed, bool open_loop = false) const;
     v2::Command stop_cmd(uint32_t now_ms) const;
     int16_t orbit_angle() const;
     void finish_orbit(uint32_t now_ms);

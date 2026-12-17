@@ -4,7 +4,7 @@
  * 与 ESP-IDF 解耦：本文件只做字节编解码、CRC、字节流重同步、序号和状态心跳，
  * 不碰 UART / FreeRTOS，方便在 PC 上用 g++ 做单元测试。
  *
- * 协议要点（详见 protocol/串口协议v2.9-精简版.docx）：
+ * 协议要点（详见 protocol/串口协议v2.9.1-精简版.docx）：
  *   - 固定 16 字节，小端
  *   - 命令帧：A5 5A 02 01 | seq | mode | angle(int16,0.1°) | dist(uint16,cm)
  *             | conf(uint8) | speed(int8,%) | flags | timestamp(uint16,ms) | crc
@@ -40,6 +40,7 @@ enum class Mode : uint8_t {
 /** 命令帧 flags（字节 12） */
 constexpr uint8_t kFlagAngleValid = 1u << 0;
 constexpr uint8_t kFlagHoldHeading = 1u << 1;
+constexpr uint8_t kFlagOpenLoop = 1u << 2;  // TRACK 专用：无目标盲转/开环，只看 angle
 
 /** 视觉 → 下位机命令帧的字段形式 */
 struct Command {
@@ -51,6 +52,7 @@ struct Command {
     int8_t speed_pct = 0;        // -100..+100
     bool angle_valid = false;    // 只有 TRACK 的 "有目标" 有意义
     bool hold_heading = false;   // 仅 TRACK 且 speed=0 时有意义
+    bool open_loop = false;      // 仅 TRACK：盲转/开环，angle 有效，distance/confidence 可无效
     uint16_t timestamp_ms = 0;   // 视觉侧毫秒，诊断用
 };
 
@@ -94,12 +96,12 @@ Command make_hold(uint8_t seq, int8_t speed_pct = 0, uint16_t timestamp_ms = 0);
 Command make_heading(uint8_t seq, int16_t angle_ddeg, uint16_t timestamp_ms = 0);
 Command make_track(uint8_t seq, int16_t angle_ddeg, uint16_t distance_cm,
                    uint8_t confidence, int8_t speed_pct, bool hold_heading,
-                   uint16_t timestamp_ms = 0);
+                   uint16_t timestamp_ms = 0, bool open_loop = false);
 
 /**
- * 组一帧命令。flags 由 mode + angle_valid/hold_heading 统一生成：
+ * 组一帧命令。flags 由 mode + angle_valid/hold_heading/open_loop 统一生成：
  *   - HEADING：bit0 恒 1
- *   - TRACK：bit0 = angle_valid，bit1 = hold_heading
+ *   - TRACK：bit0 = angle_valid，bit1 = hold_heading，bit2 = open_loop（盲转）
  *   - STOP / HOLD / RETURN：flags = 0（角度字段写 0）
  * 参数越界返回 false（不会生成非法帧）。
  */

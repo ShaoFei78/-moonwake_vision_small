@@ -182,7 +182,7 @@ python3 tools/boat_serial_tool.py --decode --port /dev/ttyUSB0
 python3 tools/boat_serial_tool.py --self-test
 ```
 
-测 10 条官方帧、状态帧编码往返、字节流解析、假下位机 echo/忽略/航向积分、
+测 10 条官方帧 + 1 条盲转 TRACK 帧、状态帧编码往返、字节流解析、假下位机 echo/忽略/航向积分、
 命令构造和官方 TRACK 帧逐字节一致。
 
 ---

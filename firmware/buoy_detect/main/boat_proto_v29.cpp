@@ -60,7 +60,7 @@ Command make_heading(uint8_t seq, int16_t angle_ddeg, uint16_t timestamp_ms)
 
 Command make_track(uint8_t seq, int16_t angle_ddeg, uint16_t distance_cm,
                    uint8_t confidence, int8_t speed_pct, bool hold_heading,
-                   uint16_t timestamp_ms)
+                   uint16_t timestamp_ms, bool open_loop)
 {
     Command c;
     c.seq = seq;
@@ -71,6 +71,7 @@ Command make_track(uint8_t seq, int16_t angle_ddeg, uint16_t distance_cm,
     c.speed_pct = speed_pct;
     c.angle_valid = true;
     c.hold_heading = hold_heading;
+    c.open_loop = open_loop;
     c.timestamp_ms = timestamp_ms;
     return c;
 }
@@ -108,6 +109,9 @@ bool encode_command(const Command &cmd, uint8_t out[kFrameSize])
         }
         if (cmd.hold_heading) {
             flags |= kFlagHoldHeading;
+        }
+        if (cmd.open_loop) {
+            flags |= kFlagOpenLoop;
         }
     }
 
@@ -148,6 +152,7 @@ bool decode_command(const uint8_t in[kFrameSize], Command *out)
     c.speed_pct = static_cast<int8_t>(in[11]);
     c.angle_valid = (in[12] & kFlagAngleValid) != 0;
     c.hold_heading = (in[12] & kFlagHoldHeading) != 0;
+    c.open_loop = (c.mode == Mode::kTrack) && ((in[12] & kFlagOpenLoop) != 0);
     c.timestamp_ms = get_u16(&in[13]);
     *out = c;
     return true;

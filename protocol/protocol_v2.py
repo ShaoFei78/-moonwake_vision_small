@@ -9,7 +9,7 @@
 但字段语义已过期，不能用来验 v2.9。
 
 用法：
-    python3 protocol_v29.py            # 自检（10 条官方测试帧全部复算 CRC）
+    python3 protocol_v2.py             # 自检（10 条官方 + 1 条盲转帧全部复算 CRC）
     from protocol_v29 import *         # 在别的脚本里组帧 / 解帧
 """
 
@@ -34,6 +34,7 @@ MODE_NAMES = {
 
 FLAG_ANGLE_VALID = 1 << 0
 FLAG_HOLD_HEADING = 1 << 1
+FLAG_OPEN_LOOP = 1 << 2
 
 
 def crc8(data: bytes) -> int:
@@ -56,6 +57,7 @@ class Command:
     speed_pct: int = 0           # -100..+100
     angle_valid: bool = False
     hold_heading: bool = False   # 仅 TRACK 的 speed=0 有意义
+    open_loop: bool = False      # 仅 TRACK：盲转/开环，angle 有效，距离/置信度可无效
     timestamp_ms: int = 0        # 16 位回绕
 
 
@@ -108,6 +110,7 @@ def encode_command(cmd: Command) -> bytes:
         _check(-1800 <= angle <= 1800, "TRACK 角度必须 -1800..1800")
         flags |= FLAG_ANGLE_VALID if cmd.angle_valid else 0
         flags |= FLAG_HOLD_HEADING if cmd.hold_heading else 0
+        flags |= FLAG_OPEN_LOOP if cmd.open_loop else 0
     elif cmd.mode == MODE_HEADING:
         _check(0 <= angle <= 3600, "HEADING 角度必须 0..3600")
         flags |= FLAG_ANGLE_VALID  # 协议：HEADING 使用时 bit0 恒置 1
@@ -144,12 +147,14 @@ def make_heading(seq: int, angle_ddeg: int, timestamp_ms: int = 0) -> bytes:
 
 def make_track(seq: int, angle_ddeg: int, distance_cm: int = 0xFFFF,
                confidence: int = 0, speed_pct: int = 0,
-               hold_heading: bool = False, timestamp_ms: int = 0) -> bytes:
+               hold_heading: bool = False, timestamp_ms: int = 0,
+               open_loop: bool = False) -> bytes:
     return encode_command(Command(seq=seq, mode=MODE_TRACK,
                                   angle_ddeg=angle_ddeg,
                                   distance_cm=distance_cm,
                                   confidence=confidence, speed_pct=speed_pct,
                                   angle_valid=True, hold_heading=hold_heading,
+                                  open_loop=open_loop,
                                   timestamp_ms=timestamp_ms))
 
 
@@ -177,6 +182,7 @@ def decode_command(frame: bytes) -> Command:
         speed_pct=int.from_bytes(frame[11:12], "little", signed=True),
         angle_valid=bool(frame[12] & FLAG_ANGLE_VALID),
         hold_heading=bool(frame[12] & FLAG_HOLD_HEADING),
+        open_loop=(frame[5] == MODE_TRACK) and bool(frame[12] & FLAG_OPEN_LOOP),
         timestamp_ms=int.from_bytes(frame[13:15], "little"),
     )
 
@@ -236,7 +242,7 @@ def echo_status(sent_seq: int, state: State) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# 官方 10 条测试帧（协议 v2.9 第 6 节）
+# 10 条官方测试帧（协议 v2.9 第 6 节）+ 1 条盲转 TRACK 扩展帧
 # ---------------------------------------------------------------------------
 
 COMMAND_TEST_VECTORS = {
@@ -247,6 +253,7 @@ COMMAND_TEST_VECTORS = {
     "TRACK hold_heading seq=4": "A5 5A 02 01 04 03 7B 00 52 03 50 00 03 D2 04 38",
     "TRACK stop seq=5": "A5 5A 02 01 05 03 7B 00 52 03 50 00 01 D2 04 F1",
     "TRACK reverse seq=6": "A5 5A 02 01 06 03 7B 00 52 03 50 E2 01 D2 04 98",
+    "TRACK blind seq=7": "A5 5A 02 01 07 03 7C FC FF FF 00 1E 05 D2 04 04",
 }
 
 STATE_TEST_VECTORS = {
@@ -261,7 +268,7 @@ def _hex(s: str) -> bytes:
 
 
 def self_test() -> None:
-    """复算 10 条官方测试帧的 CRC；7 条命令帧逐字段重编码比对。"""
+    """复算 10 条官方测试帧 + 1 条盲转帧的 CRC；命令帧逐字段重编码比对。"""
     ok = 0
     for name, hx in COMMAND_TEST_VECTORS.items():
         raw = _hex(hx)
@@ -302,7 +309,7 @@ def self_test() -> None:
     e = echo_status(3, st)
     assert e["executed"] and not e["invalid"]
 
-    print(f"\n{ok}/10 条官方测试帧 CRC 全部通过，命令帧重编码逐字节一致。")
+    print(f"\n{ok}/11 条测试帧（10 条官方 + 1 条盲转）CRC 全部通过，命令帧重编码逐字节一致。")
 
 
 if __name__ == "__main__":

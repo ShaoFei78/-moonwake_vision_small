@@ -75,24 +75,27 @@ struct CmdVector {
     int8_t speed;
     bool angle_valid;
     bool hold_heading;
+    bool open_loop;
     uint16_t timestamp;
 };
 
 static const CmdVector kCmdVectors[] = {
     {"STOP", "A5 5A 02 01 00 00 00 00 FF FF 00 00 00 00 00 50",
-     0, Mode::kStop, 0, 0xFFFF, 0, 0, false, false, 0},
+     0, Mode::kStop, 0, 0xFFFF, 0, 0, false, false, false, 0},
     {"HOLD", "A5 5A 02 01 01 01 00 00 FF FF 00 00 00 00 00 27",
-     1, Mode::kHold, 0, 0xFFFF, 0, 0, false, false, 0},
+     1, Mode::kHold, 0, 0xFFFF, 0, 0, false, false, false, 0},
     {"HEADING 180.0", "A5 5A 02 01 02 02 08 07 FF FF 00 00 01 00 00 6D",
-     2, Mode::kHeading, 1800, 0xFFFF, 0, 0, true, false, 0},
+     2, Mode::kHeading, 1800, 0xFFFF, 0, 0, true, false, false, 0},
     {"TRACK +12.3", "A5 5A 02 01 03 03 7B 00 52 03 50 1E 01 D2 04 10",
-     3, Mode::kTrack, 123, 850, 80, 30, true, false, 1234},
+     3, Mode::kTrack, 123, 850, 80, 30, true, false, false, 1234},
     {"TRACK hold_heading", "A5 5A 02 01 04 03 7B 00 52 03 50 00 03 D2 04 38",
-     4, Mode::kTrack, 123, 850, 80, 0, true, true, 1234},
+     4, Mode::kTrack, 123, 850, 80, 0, true, true, false, 1234},
     {"TRACK stop", "A5 5A 02 01 05 03 7B 00 52 03 50 00 01 D2 04 F1",
-     5, Mode::kTrack, 123, 850, 80, 0, true, false, 1234},
+     5, Mode::kTrack, 123, 850, 80, 0, true, false, false, 1234},
     {"TRACK reverse", "A5 5A 02 01 06 03 7B 00 52 03 50 E2 01 D2 04 98",
-     6, Mode::kTrack, 123, 850, 80, -30, true, false, 1234},
+     6, Mode::kTrack, 123, 850, 80, -30, true, false, false, 1234},
+    {"TRACK blind -90.0", "A5 5A 02 01 07 03 7C FC FF FF 00 1E 05 D2 04 04",
+     7, Mode::kTrack, -900, 0xFFFF, 0, 30, true, false, true, 1234},
 };
 
 static const char *kStateVectors[] = {
@@ -103,7 +106,7 @@ static const char *kStateVectors[] = {
 
 static void test_vectors()
 {
-    // 1) 10 条测试帧 CRC 全部通过；7 条命令帧逐字段解析并重新编码后字节完全一致
+    // 1) 10 条官方测试帧 + 1 条盲转 TRACK 帧 CRC 全部通过；8 条命令帧逐字段解析并重新编码后字节完全一致
     for (const CmdVector &v : kCmdVectors) {
         const std::vector<uint8_t> raw = from_hex(v.hex);
         CHECK(raw.size() == 16);
@@ -119,6 +122,7 @@ static void test_vectors()
         CHECK(c.speed_pct == v.speed);
         CHECK(c.angle_valid == v.angle_valid);
         CHECK(c.hold_heading == v.hold_heading);
+        CHECK(c.open_loop == v.open_loop);
         CHECK(c.timestamp_ms == v.timestamp);
 
         uint8_t out[16];
@@ -184,6 +188,12 @@ static void test_builders()
     bad.angle_valid = true;
     CHECK(boat::v2::encode_command(bad, out));
     CHECK(out[12] == 0);
+
+    // 盲转 TRACK：flags bit2=1，distance/confidence 可以无效
+    Command b = boat::v2::make_track(7, -900, 0xFFFF, 0, 30, false, 1234, true);
+    CHECK(boat::v2::encode_command(b, out));
+    CHECK(out[12] == 0x05);  // bit0 angle_valid + bit2 open_loop
+    CHECK(memcmp(out, from_hex(kCmdVectors[7].hex).data(), 16) == 0);
 
     // 越界参数不生成非法帧
     Command o = boat::v2::make_track(0, 1801, 100, 80, 30, false, 0);

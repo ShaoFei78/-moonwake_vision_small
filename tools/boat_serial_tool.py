@@ -465,7 +465,15 @@ def self_test() -> int:
     assert f == bytes(int(x, 16) for x in
                       COMMAND_TEST_VECTORS["TRACK +12.3 seq=3"].split())
 
-    print("self-test OK：10 条测试帧 / 状态帧往返 / 字节流解析 / 假下位机 / 命令构造")
+    # 5) 盲转 TRACK：bit2 open_loop=1，angle 有效，distance/confidence 可无效
+    b = make_track(7, -900, 0xFFFF, 0, 30, False, 1234, True)
+    assert b == bytes(int(x, 16) for x in
+                      COMMAND_TEST_VECTORS["TRACK blind seq=7"].split())
+    bc = decode_command(b)
+    assert bc.open_loop and bc.angle_valid and not bc.hold_heading
+    assert not decode_command(f).open_loop
+
+    print("self-test OK：10 条官方 + 盲转帧 / 状态帧往返 / 字节流解析 / 假下位机 / 命令构造")
     return 0
 
 

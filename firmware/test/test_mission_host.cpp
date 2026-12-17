@@ -525,6 +525,7 @@ static void test_blind_orbit()
     CHECK(c.mode == Mode::kTrack);
     CHECK(c.speed_pct == 30);
     CHECK(c.angle_ddeg == -900);  // 从最后的绕行方向继续转
+    CHECK(c.open_loop);           // 协议 flags bit2 明确标记为盲转
 
     r.target.visible = true;
     c = r.tick();

@@ -177,10 +177,10 @@ v2::Command Mission::hold_cmd(uint32_t now_ms, int8_t speed) const
 }
 
 v2::Command Mission::track_cmd(uint32_t now_ms, int16_t angle, uint16_t dist,
-                               uint8_t conf, int8_t speed) const
+                               uint8_t conf, int8_t speed, bool open_loop) const
 {
     return v2::make_track(0, angle, dist, conf, speed, false,
-                          static_cast<uint16_t>(now_ms & 0xFFFF));
+                          static_cast<uint16_t>(now_ms & 0xFFFF), open_loop);
 }
 
 v2::Command Mission::stop_cmd(uint32_t now_ms) const
@@ -365,7 +365,7 @@ v2::Command Mission::tick(uint32_t now_ms)
             last_distance_cm_ = 0xFFFF;
             last_confidence_ = 0;
             return track_cmd(now_ms, blind_angle, 0xFFFF, 0,
-                             cfg_.cruise_speed_pct);
+                             cfg_.cruise_speed_pct, true);
         }
 
         case MissionPhase::kTargetHold: {

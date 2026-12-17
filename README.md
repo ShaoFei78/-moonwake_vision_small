@@ -2,7 +2,7 @@
 
 > 2026-12-16 · 协议 v2.9
 > 固件主工程：`firmware/buoy_detect`
-> 协议文档：`protocol/串口协议v2.9-精简版.docx`
+> 协议文档：`protocol/串口协议v2.9.1-精简版.docx`（v2.9 + TRACK flags bit2 `open_loop` 盲转；帧格式/CRC 不变）
 > 本仓库包含两份 ESP-IDF 固件工程、PC 端工具、host 测试和文档。
 > 硬件参考：`hardware/图片.png`（相机插座/引脚定义）、
 > `hardware/1794186803420280.pdf`（ESP32-S3-CAM 原理图）、`hardware/1795051251746169.pdf`（OV3660 datasheet）。
@@ -23,14 +23,14 @@
 
 | 事项 | 状态 |
 |---|---|
-| v2.9 协议 10 条测试帧 CRC 复算 | ✅ 10/10 通过（7 命令 + 3 状态） |
-| ESP32 侧 v2.9 协议模块 | ✅ 已写入固件工程；PC 单元测试 213 项通过 |
+| v2.9.1 协议测试帧 CRC 复算 | ✅ 11/11 通过（10 官方 + 1 盲转 TRACK；帧格式/CRC 不变） |
+| ESP32 侧 v2.9.1 协议模块 | ✅ 已写入固件工程；PC 单元测试 238 项通过 |
 | 红色浮标设备端判据 | ✅ R 最大 + 两段色相跨 0；PC 24 项 + 65536 色逐色比对通过 |
 | 红色浮标调参工具 | ✅ `tools/hsv_tune.py`（含合成演示图） |
 | 相机标定工具 | ✅ `tools/calibrate_camera.py`：角度样本反算焦距/HFOV、距离样本反算浮标高度、θ_cam 换算；自检通过 |
 | 相机视频流（调机） | ✅ 独立工程 `buoy_cam_stream`：板子开 WiFi `buoy-cam`，浏览器看 MJPEG |
 | 固件构建 | ✅ `idf.py build` 通过（esp32-camera；app 约 701 KB，分区 91% 空闲；TF 存图已移除） |
-| 任务状态机核心 | ✅ 已写入固件工程；PC 测试 122 项通过；半周 180°、按距离开始转弯、盲转/返航搜索、停车握手、丢目标/丢链路/故障/急停、命令未被 echo → HOLD |
+| 任务状态机核心 | ✅ 已写入固件工程；PC 测试 123 项通过；半周 180°、按距离开始转弯、盲转/返航搜索、停车握手、丢目标/丢链路/故障/急停、命令未被 echo → HOLD |
 | 绕行半径控制 | ✅ `orbit_radius_control`（默认关闭）；用 `distance_cm` 偏差调整偏置，夹在 40°~140°；测试通过，等距离标定 |
 | 控制胶水层 ControlCore | ✅ `boat_control_core.{hpp,cpp}`；PC 测试 55 项通过；覆盖字节流、状态帧、视觉过期、echo 降级、链路恢复 |
 | 视觉胶水层 VisionCore | ✅ `boat_vision_core.{hpp,cpp}`；PC 测试 43 项通过；覆盖目标确认/方位角/距离、通道配对与目标排除、时间戳 |
@@ -124,7 +124,7 @@
 
 `protocol/protocol_v2.py` 已更新为 v2.9：命令 flags 含 `hold_heading`，
 状态帧字节 13 = flags（`cmd_executed`）、字节 14 = `echo_seq`，
-10 条官方测试向量随文件自带自检。
+10 条官方测试向量 + 1 条盲转 TRACK 向量随文件自带自检。
 
 ### 2.4 任务状态机
 
@@ -282,9 +282,9 @@ make test
 当前结果：
 
 ```text
-C++ 协议测试       213 passed, 0 failed
+C++ 协议测试       238 passed, 0 failed
 C++ HSV 判据测试    24 passed, 0 failed
-C++ 任务状态机测试  122 passed, 0 failed
+C++ 任务状态机测试  123 passed, 0 failed
 C++ 通道配对测试    25 passed, 0 failed
 C++ 相机换算测试    15 passed, 0 failed
 C++ 目标跟踪测试    26 passed, 0 failed
@@ -292,7 +292,7 @@ C++ 控制胶水测试    55 passed, 0 failed
 C++ 视觉胶水测试    43 passed, 0 failed
 C++ 软件在环测试    12 passed, 0 failed
 RGB565 逐色比对     65536 种颜色全部一致（红接受 7396，绿接受 15603）
-Python 协议自检    10/10 条官方测试帧 CRC 通过
+Python 协议自检    11/11 条（10 官方 + 1 盲转）CRC 通过
 Python HSV 测试     22 项检查 + 合成图检出 1 框
 Python 串口工具自检  通过（假下位机/字节流解析/状态帧往返）
 Python 相机标定自检  通过（焦距/HFOV/浮标高度/符号检查）
